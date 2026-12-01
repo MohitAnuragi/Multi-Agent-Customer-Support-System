@@ -83,11 +83,24 @@ def search_products(
     limit: int = 8,
     db_path: str | None = None,
 ) -> list[dict[str, Any]]:
-    sql = "SELECT product_id, name, brand, category, price, stock FROM products WHERE 1=1"
+    """Keyword search ranked by how many query terms match (natural-language friendly:
+    "wireless headphones under 10k" works), with optional category/price/stock filters."""
+    if max_price is None:
+        max_price = extract_max_price(query)
+    terms = search_terms(query)
     params: list[Any] = []
-    for word in query.split():
-        sql += " AND (name LIKE ? OR brand LIKE ? OR description LIKE ? OR category LIKE ?)"
-        params += [f"%{word}%"] * 4
+    if terms:
+        score = " + ".join(
+            "(CASE WHEN name LIKE ? OR brand LIKE ? OR description LIKE ? OR category LIKE ? THEN 1 ELSE 0 END)"
+            for _ in terms
+        )
+        for term in terms:
+            params += [f"%{term}%"] * 4
+    else:
+        score = "0"
+    sql = f"SELECT * FROM (SELECT product_id, name, brand, category, price, stock, ({score}) AS score FROM products) WHERE 1=1"
+    if terms:
+        sql += " AND score > 0"
     if category:
         sql += " AND category LIKE ?"
         params.append(f"%{category}%")
@@ -96,10 +109,47 @@ def search_products(
         params.append(max_price)
     if in_stock_only:
         sql += " AND stock > 0"
-    sql += " ORDER BY price DESC LIMIT ?"
+    sql += " ORDER BY score DESC, price DESC LIMIT ?"
     params.append(min(limit, 20))
     with get_conn(db_path) as conn:
-        return _rows(conn.execute(sql, params))
+        rows = _rows(conn.execute(sql, params))
+    for row in rows:
+        row.pop("score", None)
+    return rows
+
+
+STOPWORDS = {
+    "a", "an", "and", "any", "are", "best", "buy", "can", "do", "does", "for", "from", "get", "good", "have",
+    "i", "in", "is", "it", "me", "my", "need", "of", "on", "or", "please", "price", "show", "some", "suggest",
+    "that", "the", "to", "under", "below", "within", "less", "than", "upto", "up", "want", "what", "which",
+    "with", "you", "your", "rs", "inr", "rupees", "budget", "cheap", "affordable", "recommend", "looking",
+}
+PRICE_RE = re.compile(
+    r"(?:under|below|within|less than|up ?to|upto|max(?:imum)?|budget(?: of)?)\s*(?:rs\.?|inr|₹)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\b",
+    re.I,
+)
+
+
+def extract_max_price(text: str) -> float | None:
+    """'under 10k' -> 10000, 'below Rs 70,000' -> 70000."""
+    m = PRICE_RE.search(text or "")
+    if not m:
+        return None
+    value = float(m.group(1).replace(",", ""))
+    return value * 1000 if m.group(2) else value
+
+
+def search_terms(text: str) -> list[str]:
+    """Meaningful lowercase keywords; crude singularisation so 'headphones' also matches 'headphone'."""
+    terms = []
+    for word in re.findall(r"[a-z0-9][a-z0-9-]*", (text or "").lower()):
+        if word in STOPWORDS or word.isdigit() or len(word) < 3 or re.fullmatch(r"\d+k", word):
+            continue
+        if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+        if word not in terms:
+            terms.append(word)
+    return terms[:6]
 
 
 def get_product(product_id: int, db_path: str | None = None) -> dict[str, Any] | None:

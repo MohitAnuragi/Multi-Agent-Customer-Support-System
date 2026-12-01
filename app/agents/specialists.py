@@ -5,8 +5,10 @@ from datetime import date
 from typing import NotRequired
 
 from langchain.agents import AgentState, create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_core.language_models import BaseChatModel
 
+from app.config import get_settings
 from app.tools.shop_tools import BILLING_TOOLS, ORDER_TOOLS, POLICY_TOOLS, PRODUCT_TOOLS
 
 
@@ -20,6 +22,8 @@ COMMON_RULES = """
 RULES:
 - Only answer the part of the request that belongs to your specialty; other specialists handle the rest.
 - Use your tools to get facts. Never invent order ids, prices, dates, tracking numbers or policies.
+- Describe products ONLY with details present in tool results (name, brand, price, stock, warranty,
+  description). Do not add specs such as drivers, chips, battery or connectivity unless the tool returned them.
 - Identity verification is handled by the system, not by you. Never ask for an email, phone number or
   customer ID. If a tool returns VERIFICATION_REQUIRED, reply exactly: "VERIFICATION_REQUIRED".
 - Be concise and factual; your answer is passed to a supervisor who writes the final reply.
@@ -76,5 +80,7 @@ def build_specialist(spec: SpecialistSpec, llm: BaseChatModel):
         tools=spec.tools,
         system_prompt=spec.prompt + COMMON_RULES.format(today=date.today().isoformat()),
         state_schema=WorkerState,
+        # Stops runaway tool-retry loops (each loop iteration costs a full LLM call)
+        middleware=[ModelCallLimitMiddleware(run_limit=get_settings().max_worker_model_calls, exit_behavior="end")],
         name=spec.name,
     )

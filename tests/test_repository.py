@@ -14,7 +14,10 @@ def test_find_customer_by_email_phone_and_id(db_conn):
 
 
 def test_search_products_is_injection_safe():
-    assert repo.search_products("headphones' OR '1'='1") == []
+    injected = repo.search_products("headphones' OR '1'='1")
+    assert injected and all(r["category"] == "Headphones" for r in injected)  # treated as plain text
+    assert repo.search_products("xyzzy nothing") == []
+    assert repo.extract_max_price("laptop below 70k") == 70000 and repo.extract_max_price("under Rs 9,999") == 9999
     results = repo.search_products("", category="Laptops", max_price=70000)
     assert results and all(r["category"] == "Laptops" and r["price"] <= 70000 for r in results)
 

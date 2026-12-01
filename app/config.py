@@ -10,7 +10,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     groq_api_key: str = ""
-    groq_model: str = "openai/gpt-oss-120b"
+    groq_model: str = "openai/gpt-oss-120b"  # supervisor (routing + final answer)
+    # Specialists use a smaller model: Groq rate limits are per model, so this doubles throughput
+    worker_model: str = "openai/gpt-oss-20b"
     llm_temperature: float = 0.0
 
     shop_db_path: str = "data/shop.db"
@@ -20,6 +22,10 @@ class Settings(BaseSettings):
     return_window_days: int = 30
     # Guardrail: max specialist-agent hops the supervisor may make in one user turn
     max_agent_hops: int = 4
+    # Guardrail: max LLM calls inside one specialist run (stops tool-retry loops)
+    max_worker_model_calls: int = 5
+    # Recent messages a specialist sees (keeps prompts small)
+    worker_context_messages: int = 6
 
     # Voice (Groq Whisper STT + Groq TTS; browser speech synthesis is the client-side fallback)
     stt_model: str = "whisper-large-v3-turbo"

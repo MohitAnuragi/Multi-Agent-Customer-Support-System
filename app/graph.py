@@ -85,11 +85,11 @@ def _last_human_text(state: SupportState) -> str:
     return ""
 
 
-def build_graph(llm: BaseChatModel, checkpointer=None):
+def build_graph(llm: BaseChatModel, checkpointer=None, worker_llm: BaseChatModel | None = None):
     settings = get_settings()
     # JSON-schema mode (constrained decoding) is more reliable than forced tool-calling for routing.
     router = llm.with_structured_output(Route, method="json_schema").with_retry(stop_after_attempt=3)
-    workers = {s.name: build_specialist(s, llm) for s in SPECIALISTS}
+    workers = {s.name: build_specialist(s, worker_llm or llm) for s in SPECIALISTS}
 
     # ------------------------------------------------------------------ verify
     def verify(state: SupportState) -> dict:
@@ -139,7 +139,10 @@ def build_graph(llm: BaseChatModel, checkpointer=None):
             else:
                 task = state["messages"][-1].content  # the supervisor's routing message
                 result = worker.invoke({
-                    "messages": [*state["messages"][:-1], HumanMessage(content=f"Task from supervisor: {task}")],
+                    "messages": [
+                        *_recent_context(state["messages"][:-1], settings.worker_context_messages),
+                        HumanMessage(content=f"Task from supervisor: {task}"),
+                    ],
                     "customer_id": state.get("customer_id"),
                 })
                 content = result["messages"][-1].content
@@ -165,6 +168,12 @@ def build_graph(llm: BaseChatModel, checkpointer=None):
     graph.add_edge(START, "verify")
     graph.add_edge("verify", "supervisor")
     return graph.compile(checkpointer=checkpointer, name="shopassist_support")
+
+
+def _recent_context(messages: list, n: int) -> list:
+    """Last n customer/assistant messages, skipping internal supervisor routing notes."""
+    visible = [m for m in messages if not (isinstance(m, AIMessage) and m.content.startswith("[supervisor]"))]
+    return visible[-n:]
 
 
 def _fallback_reply(state: SupportState) -> str:
