@@ -1,0 +1,10 @@
+services:
+  shopassist:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    volumes:
+      - shop-data:/app/data   # persists the store DB and conversation checkpoints
+volumes:
+  shop-data:
