@@ -2,7 +2,7 @@
 
 A customer-support assistant for an electronics e-commerce store. A **supervisor agent** reads the customer's request, splits it into sub-tasks and routes each one to a **specialist agent**: products, orders and shipping, billing and refunds, or policies (RAG). It then merges their answers into one reply. Refunds pause for **human approval** before any money moves.
 
-Built with **LangGraph, LangChain, Groq (GPT-OSS 120B, configurable), FastAPI, SQLite, Docker and GitHub Actions**.
+Built with **LangGraph, LangChain, Groq (GPT-OSS 120B + Whisper + TTS), FastAPI, SQLite, Docker and GitHub Actions**.
 
 ```mermaid
 graph TD
@@ -28,6 +28,7 @@ graph TD
 | **Human-in-the-loop refunds** | `request_refund` checks the policy (delivered, within 30 days, not already refunded) and then calls LangGraph `interrupt()`. Staff approve or reject through `POST /threads/{id}/approval`. |
 | **Exact action outcomes** | Results of state-changing tools (refunds, cancellations) are passed to the supervisor word for word as a "system record", so the final reply can't misreport an approved refund as pending. |
 | **Robust routing** | The router uses JSON-schema output with retries. If routing fails, the customer gets a fallback reply instead of an error. |
+| **Voice in, voice out** | Customers can speak instead of typing. Audio is transcribed with Groq Whisper, using a domain prompt and spoken-email normalisation ("name at example dot com" becomes an address), and replies are read aloud with Groq TTS. If server TTS is unavailable, the browser's own speech synthesis takes over. |
 | **Persistent memory** | A SQLite checkpointer keeps each conversation thread, including pending approvals, across restarts. |
 | **Guardrails** | A hop budget of at most 4 specialist calls per turn prevents routing loops. Internal agent messages are hidden from the customer. |
 | **Tested without an API key** | A scripted fake LLM drives the real graph in tests: routing, verification, refund interrupt and resume, and the hop budget. |
@@ -65,6 +66,8 @@ The app ships as a single Docker image and reads its port from `$PORT`. [`render
 |---|---|---|
 | `POST` | `/chat` | `{message, thread_id?}` returns `{thread_id, reply, status, agents_used, pending_approval}` |
 | `POST` | `/threads/{thread_id}/approval` | Staff decision `{approved, note}` that resumes the paused graph |
+| `POST` | `/voice/transcribe` | Raw audio body (`audio/webm`, `ogg`, `mp4`, `wav`) returns `{text}` (Whisper speech-to-text) |
+| `POST` | `/voice/speak` | `{text}` returns `audio/wav`, or `503` when TTS is unavailable so the UI falls back to browser voice |
 | `GET` | `/threads/{thread_id}/history` | Customer-visible conversation |
 | `GET` | `/health` | Liveness check |
 
