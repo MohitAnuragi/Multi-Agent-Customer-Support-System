@@ -46,3 +46,13 @@ def test_rate_limiter_blocks_after_limit():
     assert exc.value.status_code == 429
     limiter.check("5.6.7.8", limit=3)  # other clients unaffected
     limiter.check("1.2.3.4", limit=0)  # 0 disables limiting
+
+
+def test_empty_env_vars_fall_back_to_defaults(monkeypatch):
+    """Hosting dashboards often save blank values; startup must not crash on them."""
+    from app.config import Settings
+
+    monkeypatch.setenv("RATE_LIMIT_PER_HOUR", "")
+    monkeypatch.setenv("MAX_AGENT_HOPS", "")
+    settings = Settings(_env_file=None)
+    assert settings.rate_limit_per_hour == 0 and settings.max_agent_hops == 4
