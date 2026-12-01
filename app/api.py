@@ -6,10 +6,12 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app import voice
 from app.config import get_settings
 from app.db import repository as repo
 from app.ratelimit import rate_limit
@@ -97,6 +99,42 @@ def resolve_approval(thread_id: str, req: ApprovalRequest) -> ChatResult:
         return _service().resolve_approval(thread_id, req.approved, req.note)
     except NoPendingApprovalError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+AUDIO_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4", "audio/mpeg": "mp3",
+               "audio/wav": "wav", "audio/x-wav": "wav", "audio/mp3": "mp3"}
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/voice/transcribe", dependencies=[Depends(rate_limit)])
+async def transcribe_audio(request: Request) -> dict:
+    """Speech-to-text. Send the recorded audio as the raw request body (e.g. audio/webm)."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in AUDIO_TYPES:
+        raise HTTPException(status_code=415, detail=f"Unsupported audio type '{content_type}'")
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(status_code=400, detail="Empty audio")
+    if len(audio) > get_settings().max_audio_bytes:
+        raise HTTPException(status_code=413, detail="Recording is too long")
+    try:
+        text = await run_in_threadpool(voice.transcribe, audio, f"speech.{AUDIO_TYPES[content_type]}")
+    except voice.VoiceUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return {"text": text}
+
+
+@app.post("/voice/speak", dependencies=[Depends(rate_limit)])
+async def speak(req: SpeakRequest) -> Response:
+    """Text-to-speech (WAV). Returns 503 if unavailable; the web UI then uses browser speech."""
+    try:
+        audio = await run_in_threadpool(voice.synthesize, req.text)
+    except voice.VoiceUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/threads/{thread_id}/history")

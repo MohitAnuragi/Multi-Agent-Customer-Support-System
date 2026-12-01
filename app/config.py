@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     # Guardrail: max specialist-agent hops the supervisor may make in one user turn
     max_agent_hops: int = 4
 
+    # Voice (Groq Whisper STT + Groq TTS; browser speech synthesis is the client-side fallback)
+    stt_model: str = "whisper-large-v3-turbo"
+    tts_enabled: bool = True
+    tts_model: str = "canopylabs/orpheus-v1-english"
+    tts_voice: str = "troy"
+    tts_max_chars: int = 600
+    max_audio_bytes: int = 5 * 1024 * 1024  # ~5 min of compressed speech
+
     # Public demo protection: max chat/approval requests per client IP per hour (0 = unlimited)
     rate_limit_per_hour: int = 0
 
