@@ -48,6 +48,11 @@ python -m scripts.live_smoke                           # end-to-end scenarios ag
 
 With Docker: `docker compose up --build`
 
+Open http://localhost:8000 for the chat UI. It includes a live agent-network view, sample accounts and a support-agent console for approving refunds.
+
+## Deployment
+The app ships as a single Docker image and reads its port from `$PORT`. [`render.yaml`](render.yaml) deploys it to Render's free tier. Set `GROQ_API_KEY` as a secret in the dashboard. The public demo is rate-limited per IP (`RATE_LIMIT_PER_HOUR`) to protect the API quota.
+
 ### Try these
 - `What laptops do you have under 70000?` (guest, product agent)
 - `How many days do I have to return something?` (guest, policy agent)
