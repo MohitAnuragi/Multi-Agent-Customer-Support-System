@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # Guardrail: max specialist-agent hops the supervisor may make in one user turn
     max_agent_hops: int = 4
 
+    # Public demo protection: max chat/approval requests per client IP per hour (0 = unlimited)
+    rate_limit_per_hour: int = 0
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -6,10 +6,13 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.db import repository as repo
+from app.ratelimit import rate_limit
 from app.service import (
     ApprovalPendingError,
     ChatResult,
@@ -59,12 +62,27 @@ def _service() -> SupportService:
     return app.state.service
 
 
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    """Demo chat UI."""
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/chat", response_model=ChatResult)
+@app.get("/demo/accounts")
+def demo_accounts() -> list[dict]:
+    """Sample customer accounts for trying the demo (synthetic data)."""
+    return repo.demo_accounts()
+
+
+@app.post("/chat", response_model=ChatResult, dependencies=[Depends(rate_limit)])
 def chat(req: ChatRequest) -> ChatResult:
     try:
         return _service().chat(req.message, req.thread_id)
@@ -72,7 +90,7 @@ def chat(req: ChatRequest) -> ChatResult:
         raise HTTPException(status_code=409, detail=str(e))
 
 
-@app.post("/threads/{thread_id}/approval", response_model=ChatResult)
+@app.post("/threads/{thread_id}/approval", response_model=ChatResult, dependencies=[Depends(rate_limit)])
 def resolve_approval(thread_id: str, req: ApprovalRequest) -> ChatResult:
     """Human-in-the-loop endpoint for support staff to approve/reject a pending refund."""
     try:

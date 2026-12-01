@@ -9,7 +9,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.config import get_settings
@@ -218,4 +218,24 @@ def list_refunds(customer_id: int, db_path: str | None = None) -> list[dict[str,
             "FROM refunds r JOIN orders o ON o.order_id = r.order_id "
             "WHERE o.customer_id = ? ORDER BY r.created_at DESC",
             (customer_id,),
+        ))
+
+
+# --------------------------------------------------------------------------- #
+# Demo helpers (public demo page)
+# --------------------------------------------------------------------------- #
+def demo_accounts(
+    limit: int = 3, today: date | None = None, db_path: str | None = None
+) -> list[dict[str, Any]]:
+    """Sample customers that have an order still inside the return window (good for trying refunds)."""
+    cutoff = ((today or date.today()) - timedelta(days=get_settings().return_window_days)).isoformat()
+    with get_conn(db_path) as conn:
+        return _rows(conn.execute(
+            "SELECT c.customer_id, c.name, c.email, MAX(o.order_id) AS refundable_order_id "
+            "FROM customers c JOIN orders o ON o.customer_id = c.customer_id "
+            "JOIN shipments s ON s.order_id = o.order_id "
+            "WHERE o.status = 'delivered' AND s.delivered_date >= ? "
+            "AND o.order_id NOT IN (SELECT order_id FROM refunds WHERE status = 'approved') "
+            "GROUP BY c.customer_id ORDER BY c.customer_id LIMIT ?",
+            (cutoff, limit),
         ))
