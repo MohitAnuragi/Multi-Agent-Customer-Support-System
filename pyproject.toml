@@ -1,0 +1,19 @@
+[project]
+name = "shopassist-multi-agent-support"
+version = "1.0.0"
+description = "Supervisor-based multi-agent customer support system (LangGraph + Groq + FastAPI)"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # long prompt strings / test scripts are fine
+
+[tool.ruff.lint.per-file-ignores]
+"app/api.py" = ["B904"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
