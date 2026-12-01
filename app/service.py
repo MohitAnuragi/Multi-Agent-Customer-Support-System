@@ -89,6 +89,8 @@ class SupportService:
                          and not m.content.startswith("[supervisor]")})
         customer_id = snapshot.values.get("customer_id")
         if snapshot.interrupts:
+            if snapshot.interrupts[0].value.get("type") == "refund_approval" and "billing_agent" not in agents:
+                agents.append("billing_agent")  # the paused tool call belongs to the billing agent
             return ChatResult(
                 thread_id=thread_id,
                 reply="Your refund request has been sent to a support agent for approval. Please hold on.",

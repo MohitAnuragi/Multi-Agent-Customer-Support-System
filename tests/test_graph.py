@@ -70,6 +70,7 @@ def test_refund_requires_human_approval(make_service, db_conn):
     result = service.chat(f"My customer id is {order['customer_id']}. Refund order {order['order_id']}, it is defective.")
     assert result.status == "pending_approval"
     assert result.pending_approval["order_id"] == order["order_id"]
+    assert result.agents_used == ["billing_agent"]
     assert db_conn.execute("SELECT COUNT(*) FROM refunds WHERE order_id=?", (order["order_id"],)).fetchone()[0] == 0
 
     # New customer messages are blocked while waiting
