@@ -44,7 +44,7 @@ graph TD
 | **RAG** | Policy questions are answered from a store policy document using TF-IDF retrieval. It needs no embedding API, and the retriever can be swapped for a vector store |
 | **Voice** | Microphone input is transcribed with Groq Whisper, using a domain prompt and spoken-email normalisation. Replies are read aloud with Groq TTS, falling back to the browser's speech synthesis |
 | **Memory** | A SQLite checkpointer keeps each conversation thread, including paused approvals |
-| **Web UI** | Single-file chat app showing a live agent network, per-agent tags, sample accounts, the support console, light and dark themes, and reduced-motion support |
+| **Web UI** | Single-file chat app showing a live agent network, per-agent tags, sample accounts, the support console, a light/dark theme toggle (remembered per visitor), and reduced-motion support |
 | **Production setup** | FastAPI service, Docker image, per-IP rate limiting, GitHub Actions CI (lint, tests, Docker build), and deployment on Vercel |
 
 ## Performance tuning
