@@ -1,69 +1,91 @@
 # ShopAssist: Multi-Agent Customer Support System
 
-**Live demo: [shopassist-support.vercel.app](https://shopassist-support.vercel.app)**. Chat or talk to the agents, verify with a sample account, and approve refunds as the support agent.
+**[Live demo](https://shopassist-support.vercel.app)** · [API docs](https://shopassist-support.vercel.app/docs)
 
-A customer-support assistant for an electronics e-commerce store. A **supervisor agent** reads the customer's request, splits it into sub-tasks and routes each one to a **specialist agent**: products, orders and shipping, billing and refunds, or policies (RAG). It then merges their answers into one reply. Refunds pause for **human approval** before any money moves.
+ShopAssist is an AI customer-support system for an electronics e-commerce store. A **supervisor agent** reads each customer message, splits it into sub-tasks and sends each one to a **specialist agent**: products, orders and shipping, billing and refunds, or store policies (RAG). It then merges their results into a single reply. Customers can **type or talk**. Refunds are **paused for a human support agent** to approve before any money moves.
 
-Built with **LangGraph, LangChain, Groq (GPT-OSS 120B + Whisper + TTS), FastAPI, SQLite, Docker and GitHub Actions**.
+**Stack:** Python, LangGraph, LangChain, Groq (GPT-OSS 120B/20B, Whisper, TTS), FastAPI, SQLite, scikit-learn, Docker, GitHub Actions and Vercel.
+
+| Guest product search (light theme) | Refund waiting for human approval (dark theme) |
+|---|---|
+| ![Chat UI](docs/screenshot-chat-light.png) | ![Refund approval](docs/screenshot-refund-approval-dark.png) |
+
+---
+
+## How it works
 
 ```mermaid
 graph TD
-    U([Customer]) --> V[verify<br/><i>regex + DB, no LLM</i>]
-    V --> S{Supervisor<br/><i>structured-output router</i>}
-    S -->|task| P[Product agent]
-    S -->|task| O[Orders & Shipping agent]
-    S -->|task| B[Billing & Refunds agent]
-    S -->|task| K[Policy / FAQ agent<br/><i>TF-IDF RAG</i>]
-    P & O & B & K --> S
-    B -. request_refund .-> H[[Human approval<br/>interrupt]]
-    S -->|FINISH: final reply| E([Reply])
+    U([Customer: text or voice]) -->|Whisper STT| V[Verify identity<br/><i>regex + DB, no LLM</i>]
+    V --> S{Supervisor<br/><i>GPT-OSS 120B, JSON-schema router</i>}
+    S -->|sub-task| P[Product agent]
+    S -->|sub-task| O[Orders & Shipping agent]
+    S -->|sub-task| B[Billing & Refunds agent]
+    S -->|sub-task| K[Policy agent<br/><i>TF-IDF RAG</i>]
+    P & O & B & K -->|results| S
+    B -. request_refund .-> H[[Human approval<br/>LangGraph interrupt]]
+    H -. approve / reject .-> B
+    S -->|final reply| R([Reply: text + TTS voice])
 ```
+
+1. **Verify:** identity is checked in code against the database (email, phone or customer ID). Guests can still ask about products and policies.
+2. **Route:** the supervisor returns a structured decision (`next`, `task`, `response`) and calls one specialist at a time. A message such as *"Show my latest order and your return policy"* is handled by two agents.
+3. **Act:** each specialist is a ReAct agent with its own narrow toolset (`create_agent`), running on the smaller GPT-OSS 20B model.
+4. **Approve:** `request_refund` checks the return policy, then pauses the whole graph with `interrupt()`. A support agent approves or rejects in the UI, and the graph resumes where it stopped.
+5. **Answer:** the supervisor writes the final reply using only facts the specialists reported. Results of actions such as refunds are passed to it word for word, so the reply can't misstate them.
 
 ## Features
 
-| Feature | How it works |
+| Area | Details |
 |---|---|
-| **Supervisor routing** | Custom LangGraph supervisor with Pydantic structured output (`next`, `task`, `response`). It calls specialists one at a time, so a single message like *"Track order 1042 and what's your return policy?"* is handled by two agents. |
-| **4 specialist ReAct agents** | Each agent has a narrow prompt and toolset (`create_agent`): product search, order tracking and cancellation, payments and refunds, policy RAG. |
-| **Secure tool design** | All SQL is parameterized. Account tools read `customer_id` from verified graph state through `ToolRuntime`, never from LLM arguments, so the model cannot query another customer's data. |
-| **Guest mode + verification** | Product and policy questions work without login. Account questions need the customer's email, phone or customer ID. Verification is done in code with no LLM call, so it can't be prompt-injected. |
-| **Human-in-the-loop refunds** | `request_refund` checks the policy (delivered, within 30 days, not already refunded) and then calls LangGraph `interrupt()`. Staff approve or reject through `POST /threads/{id}/approval`. |
-| **Exact action outcomes** | Results of state-changing tools (refunds, cancellations) are passed to the supervisor word for word as a "system record", so the final reply can't misreport an approved refund as pending. |
-| **Robust routing** | The router uses JSON-schema output with retries. If routing fails, the customer gets a fallback reply instead of an error. |
-| **Voice in, voice out** | Customers can speak instead of typing. Audio is transcribed with Groq Whisper, using a domain prompt and spoken-email normalisation ("name at example dot com" becomes an address), and replies are read aloud with Groq TTS. If server TTS is unavailable, the browser's own speech synthesis takes over. |
-| **Persistent memory** | A SQLite checkpointer keeps each conversation thread, including pending approvals, across restarts. |
-| **Guardrails** | A hop budget of at most 4 specialist calls per turn prevents routing loops. Internal agent messages are hidden from the customer. |
-| **Tested without an API key** | A scripted fake LLM drives the real graph in tests: routing, verification, refund interrupt and resume, and the hop budget. |
+| **Multi-agent orchestration** | Custom LangGraph supervisor with Pydantic structured output, a hop budget of 4 specialist calls per turn, and a fallback reply if routing fails |
+| **Secure tools** | All SQL is parameterized. Account tools read `customer_id` from verified graph state (`ToolRuntime`), never from LLM arguments, so the model can't access another customer's data |
+| **Human-in-the-loop** | Refunds pause until staff approve or reject them through `POST /threads/{id}/approval` or the in-app support console |
+| **RAG** | Policy questions are answered from a store policy document using TF-IDF retrieval. It needs no embedding API, and the retriever can be swapped for a vector store |
+| **Voice** | Microphone input is transcribed with Groq Whisper, using a domain prompt and spoken-email normalisation. Replies are read aloud with Groq TTS, falling back to the browser's speech synthesis |
+| **Memory** | A SQLite checkpointer keeps each conversation thread, including paused approvals |
+| **Web UI** | Single-file chat app showing a live agent network, per-agent tags, sample accounts, the support console, light and dark themes, and reduced-motion support |
+| **Production setup** | FastAPI service, Docker image, per-IP rate limiting, GitHub Actions CI (lint, tests, Docker build), and deployment on Vercel |
+
+## Performance tuning
+
+Groq's free tier allows 8,000 tokens per minute **per model**. Profiling showed the original version needed about 28k tokens for a single product question, because the product search required every word to match and the agent kept retrying. The fixes:
+
+- Product search ranks results by keyword matches and reads budgets from text (*"under 10k"* becomes a ₹10,000 price filter).
+- `ModelCallLimitMiddleware` caps each specialist run at 5 model calls.
+- Specialists see only recent context, and they run on a separate model so the two share no quota.
+
+| Metric | Before | After |
+|---|---|---|
+| Tokens for a product question | ~28,000 | ~6,000 |
+| Response time | 148 s | ~5 s |
 
 ## Quick start
 
 ```bash
-python -m venv .venv && .venv\Scripts\activate        # Windows (Linux/Mac: source .venv/bin/activate)
+git clone https://github.com/MohitAnuragi/Multi-Agent-Customer-Support-System.git
+cd Multi-Agent-Customer-Support-System
+python -m venv .venv
+.venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
 pip install -r requirements-dev.txt
-copy .env.example .env                                 # then add your free Groq key from console.groq.com
-python -m app.db.seed                                  # creates data/shop.db (deterministic synthetic data)
+copy .env.example .env                 # Linux/macOS: cp; add your free Groq key from console.groq.com
+python -m app.db.seed                  # deterministic synthetic store data
 
-python -m app.cli                                      # chat in the terminal
-uvicorn app.api:app --reload                           # or run the API -> http://localhost:8000/docs
-pytest -q                                              # tests, no API key needed
-python -m scripts.live_smoke                           # end-to-end scenarios against the real Groq model
+uvicorn app.api:app --reload           # web UI at http://localhost:8000
+python -m app.cli                      # or chat in the terminal
 ```
 
 With Docker: `docker compose up --build`
 
-Open http://localhost:8000 for the chat UI. It includes a live agent-network view, sample accounts and a support-agent console for approving refunds.
+### Try it
+| Say or type | What happens |
+|---|---|
+| `Suggest wireless headphones under 10000` | Guest question handled by the Product agent |
+| `What is your return policy and is shipping free?` | Policy agent (RAG) |
+| `My customer ID is 3. Show my latest order and your return policy.` | Verification, then the Orders and Policy agents |
+| `I want a refund for order <id>, it stopped working.` | Billing agent, then the refund pauses and you approve it in the Support agent console |
 
-## Deployment
-- **Vercel (live demo):** serverless FastAPI through [`index.py`](index.py). SQLite files live in `/tmp` (`SHOP_DB_PATH`, `CHECKPOINT_DB_PATH`), and the demo data reseeds on a cold start.
-- **Docker:** one image that reads `$PORT`, so it runs on Render ([`render.yaml`](render.yaml)), Back4App or any container host.
-- **Cost and rate-limit tuning:** the supervisor runs on `gpt-oss-120b` and the specialists on `gpt-oss-20b`. Groq limits each model separately, so this doubles throughput. Each specialist run is capped at 5 model calls with `ModelCallLimitMiddleware`, and specialists only see recent context. A product question went from about 28k tokens and 148 s to about 6k tokens and 5 s.
-- The public demo is rate-limited per IP (`RATE_LIMIT_PER_HOUR`) to protect the API quota.
-
-### Try these
-- `What laptops do you have under 70000?` (guest, product agent)
-- `How many days do I have to return something?` (guest, policy agent)
-- `My email is aarav.sharma1@example.com. Where is my latest order and when will it arrive?` (verification, then orders agent)
-- `I want a refund for order <id>, the screen is defective.` (billing agent, then human approval)
+Use the *refundable order* shown for each sample account in the sidebar. It is always still inside the 30-day return window.
 
 ## API
 
@@ -71,24 +93,53 @@ Open http://localhost:8000 for the chat UI. It includes a live agent-network vie
 |---|---|---|
 | `POST` | `/chat` | `{message, thread_id?}` returns `{thread_id, reply, status, agents_used, pending_approval}` |
 | `POST` | `/threads/{thread_id}/approval` | Staff decision `{approved, note}` that resumes the paused graph |
-| `POST` | `/voice/transcribe` | Raw audio body (`audio/webm`, `ogg`, `mp4`, `wav`) returns `{text}` (Whisper speech-to-text) |
-| `POST` | `/voice/speak` | `{text}` returns `audio/wav`, or `503` when TTS is unavailable so the UI falls back to browser voice |
 | `GET` | `/threads/{thread_id}/history` | Customer-visible conversation |
+| `POST` | `/voice/transcribe` | Raw audio (`webm`, `ogg`, `mp4`, `wav`) returns `{text}` |
+| `POST` | `/voice/speak` | `{text}` returns `audio/wav` (`503` when TTS is unavailable) |
+| `GET` | `/demo/accounts` | Sample customers for the demo |
 | `GET` | `/health` | Liveness check |
+
+## Configuration
+
+All settings are environment variables (see [`.env.example`](.env.example)). Blank values fall back to the defaults.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | (required) | Groq API key |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Supervisor model |
+| `WORKER_MODEL` | `openai/gpt-oss-20b` | Specialist model |
+| `RATE_LIMIT_PER_HOUR` | `0` (off) | Requests per IP per hour for public demos |
+| `SHOP_DB_PATH`, `CHECKPOINT_DB_PATH` | `data/*.db` | SQLite locations (`/tmp/...` on serverless) |
+
+## Deployment
+
+- **Vercel (live demo):** serverless FastAPI through [`index.py`](index.py). The demo database reseeds automatically on a cold start.
+- **Docker:** one image that reads `$PORT`, so it runs on Render ([`render.yaml`](render.yaml)) or any container host.
+
+## Testing
+
+```bash
+pytest -q                     # 19 tests, no API key or network needed
+ruff check app tests
+python -m scripts.live_smoke  # optional end-to-end run against the real Groq model
+```
+
+A scripted fake LLM drives the **real graph** in the tests, covering routing, verification, the hop budget, and the refund interrupt and resume. The other tests cover the repository (customer data isolation, injection safety, refund rules), the API, the rate limiter and the voice endpoints.
 
 ## Project structure
 
 ```
 app/
-  agents/specialists.py   # specialist prompts, toolsets and create_agent factory
-  graph.py                # verify -> supervisor -> specialists graph, hop budget
-  tools/shop_tools.py     # LangChain tools (ToolRuntime-injected customer id, refund interrupt)
-  db/                     # schema, deterministic seed script, parameterized repository
+  agents/specialists.py   # specialist prompts, toolsets, model-call limits
+  graph.py                # verify -> supervisor -> specialists LangGraph
+  tools/shop_tools.py     # tools: state-injected customer id, refund interrupt
+  db/                     # schema, seed data, parameterized repository, product search
   knowledge/              # store policies + TF-IDF retriever
-  service.py              # chat / approval / history service, SQLite checkpointer
-  api.py, cli.py          # FastAPI app and terminal client
-tests/                    # repository, graph (scripted LLM) and API tests
+  voice.py                # Whisper STT, TTS, spoken-email normalisation
+  service.py              # chat / approval / history service, checkpointer
+  api.py, ratelimit.py    # FastAPI app and per-IP rate limiting
+  static/index.html       # web UI
+  cli.py                  # terminal client
+tests/                    # graph, repository, API and voice tests
+index.py                  # serverless entry point
 ```
-
-## Acknowledgements
-Inspired by the LangChain supervisor tutorial and [FareedKhan-dev/Multi-Agent-AI-System](https://github.com/FareedKhan-dev/Multi-Agent-AI-System) (music-store notebook). This project redesigns it for a new domain and adds a custom router, a 4th RAG agent, secure state-injected tools, refund approval, persistence, an API, Docker, tests and CI.
