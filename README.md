@@ -1,5 +1,7 @@
 # ShopAssist: Multi-Agent Customer Support System
 
+**Live demo: [shopassist-support.vercel.app](https://shopassist-support.vercel.app)**. Chat or talk to the agents, verify with a sample account, and approve refunds as the support agent.
+
 A customer-support assistant for an electronics e-commerce store. A **supervisor agent** reads the customer's request, splits it into sub-tasks and routes each one to a **specialist agent**: products, orders and shipping, billing and refunds, or policies (RAG). It then merges their answers into one reply. Refunds pause for **human approval** before any money moves.
 
 Built with **LangGraph, LangChain, Groq (GPT-OSS 120B + Whisper + TTS), FastAPI, SQLite, Docker and GitHub Actions**.
@@ -52,7 +54,10 @@ With Docker: `docker compose up --build`
 Open http://localhost:8000 for the chat UI. It includes a live agent-network view, sample accounts and a support-agent console for approving refunds.
 
 ## Deployment
-The app ships as a single Docker image and reads its port from `$PORT`. [`render.yaml`](render.yaml) deploys it to Render's free tier. Set `GROQ_API_KEY` as a secret in the dashboard. The public demo is rate-limited per IP (`RATE_LIMIT_PER_HOUR`) to protect the API quota.
+- **Vercel (live demo):** serverless FastAPI through [`index.py`](index.py). SQLite files live in `/tmp` (`SHOP_DB_PATH`, `CHECKPOINT_DB_PATH`), and the demo data reseeds on a cold start.
+- **Docker:** one image that reads `$PORT`, so it runs on Render ([`render.yaml`](render.yaml)), Back4App or any container host.
+- **Cost and rate-limit tuning:** the supervisor runs on `gpt-oss-120b` and the specialists on `gpt-oss-20b`. Groq limits each model separately, so this doubles throughput. Each specialist run is capped at 5 model calls with `ModelCallLimitMiddleware`, and specialists only see recent context. A product question went from about 28k tokens and 148 s to about 6k tokens and 5 s.
+- The public demo is rate-limited per IP (`RATE_LIMIT_PER_HOUR`) to protect the API quota.
 
 ### Try these
 - `What laptops do you have under 70000?` (guest, product agent)

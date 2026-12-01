@@ -3,6 +3,17 @@ name = "shopassist-multi-agent-support"
 version = "1.0.0"
 description = "Supervisor-based multi-agent customer support system (LangGraph + Groq + FastAPI)"
 requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.2,<2",
+    "langchain>=1.5,<2",
+    "langchain-groq>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic-settings>=2.4",
+    "python-dotenv>=1.0",
+    "scikit-learn>=1.5",
+]
 
 [tool.ruff]
 line-length = 120

@@ -3,6 +3,7 @@
     uvicorn app.api:app --reload
 """
 
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -32,13 +33,26 @@ def create_service() -> SupportService:
     settings = get_settings()
     if not Path(settings.shop_db_path).exists():
         build_database(settings.shop_db_path)
-    return SupportService(build_graph(get_llm(), checkpointer=make_checkpointer()))
+    return SupportService(build_graph(get_llm(), checkpointer=make_checkpointer(),
+                                      worker_llm=get_llm(settings.worker_model)))
+
+
+_service_lock = threading.Lock()
+
+
+def _ensure_service() -> SupportService:
+    """Create the service once. Also called lazily, because serverless runtimes
+    (e.g. Vercel) may not run the ASGI lifespan startup event."""
+    if not hasattr(app.state, "service"):  # tests inject their own service
+        with _service_lock:
+            if not hasattr(app.state, "service"):
+                app.state.service = create_service()
+    return app.state.service
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if not hasattr(app.state, "service"):  # tests inject their own service
-        app.state.service = create_service()
+    _ensure_service()
     yield
 
 
@@ -61,7 +75,7 @@ class ApprovalRequest(BaseModel):
 
 
 def _service() -> SupportService:
-    return app.state.service
+    return _ensure_service()
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -81,6 +95,7 @@ def health() -> dict:
 @app.get("/demo/accounts")
 def demo_accounts() -> list[dict]:
     """Sample customer accounts for trying the demo (synthetic data)."""
+    _ensure_service()  # makes sure the demo database exists on a fresh serverless instance
     return repo.demo_accounts()
 
 
